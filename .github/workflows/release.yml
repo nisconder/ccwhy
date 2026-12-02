@@ -1,0 +1,54 @@
+name: Test and release
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          package-manager-cache: false
+      - run: node --test
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          package-manager-cache: false
+      - name: Package and test the tagged tree
+        shell: bash
+        run: |
+          version=$(node bin/ccwhy.cjs --version)
+          test "$GITHUB_REF_NAME" = "v$version"
+          archive="ccwhy-$version.zip"
+          git archive --format=zip --prefix="ccwhy-$version/" --output="$archive" HEAD
+          sha256sum "$archive" > SHA256SUMS
+          unzip -q "$archive" -d "$RUNNER_TEMP/smoke"
+          cd "$RUNNER_TEMP/smoke/ccwhy-$version"
+          node --test
+          node bin/ccwhy.cjs --db examples/mixed src/widget.h
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" ccwhy-*.zip SHA256SUMS \
+            --verify-tag --title "ccwhy $GITHUB_REF_NAME" --notes-file "releases/$GITHUB_REF_NAME.md"

@@ -1,0 +1,10 @@
+{
+  "name": "ccwhy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Explain the C or C++ compile flags recorded for a source file or inferred for a header.",
+  "license": "MIT",
+  "bin": { "ccwhy": "bin/ccwhy.cjs" },
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=20" }
+}
