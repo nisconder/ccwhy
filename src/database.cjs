@@ -62,33 +62,40 @@ function findEntries(database, query, { cwd = process.cwd() } = {}) {
   const targets = [...new Set(roots.map((base) => resolveFrom(base, query)))];
   const { entries } = database;
   for (const target of targets) {
-    const hits = entries.filter((entry) => pathKey(entry.file) === pathKey(target));
+    const targetKey = pathKey(target);
+    const hits = entries.filter((entry) => pathKey(entry.file) === targetKey);
     if (hits.length) return { match: 'exact', reason: 'File path matches the compilation database.', entries: hits };
   }
 
   // A relocated build database may still contain the same relative path prefix from the project root.
-  const suffix = path.posix.normalize(query.replaceAll('\\', '/'));
+  const queryPath = query.replaceAll('\\', '/');
+  const suffix = path.posix.normalize(queryPath);
   if (relative && suffix !== '..' && !suffix.startsWith('../')) {
-    const hits = entries.filter((entry) => pathKey(entry.file).endsWith('/' + (isWindowsPath(entry.file) ? suffix.toLowerCase() : suffix)));
+    const posixSuffix = '/' + suffix;
+    const windowsSuffix = posixSuffix.toLowerCase();
+    const hits = entries.filter((entry) => pathKey(entry.file).endsWith(isWindowsPath(entry.file) ? windowsSuffix : posixSuffix));
     if (hits.length) {
       return { match: 'inferred', reason: 'Matched the supplied relative path as a suffix of recorded files.', entries: hits };
     }
   }
 
-  const queryPath = query.replaceAll('\\', '/');
   const { name, ext } = path.posix.parse(queryPath);
   if (headerExtension.test(ext)) {
     const directories = new Set(targets.map((file) => pathKey(pathStyle(file).dirname(file))));
-    const sources = entries.filter((entry) => sourceExtension.test(pathStyle(entry.file).extname(entry.file)));
-    const sameDirectory = (entry) => directories.has(pathKey(pathStyle(entry.file).dirname(entry.file)));
-    const sameName = sources.filter((entry) => {
-      const stem = pathStyle(entry.file).parse(entry.file).name;
-      return isWindowsPath(entry.file) ? stem.toLowerCase() === name.toLowerCase() : stem === name;
-    });
-    const nearby = sameName.filter(sameDirectory);
+    const windowsName = name.toLowerCase();
+    const nearby = [], sameName = [], neighbors = [];
+    for (const entry of entries) {
+      const style = pathStyle(entry.file);
+      const source = style.parse(entry.file);
+      if (!sourceExtension.test(source.ext)) continue;
+      const local = directories.has(pathKey(source.dir));
+      const matches = style === path.win32 ? source.name.toLowerCase() === windowsName : source.name === name;
+      if (matches && local) nearby.push(entry);
+      else if (matches) sameName.push(entry);
+      else if (local) neighbors.push(entry);
+    }
     if (nearby.length) return { match: 'inferred', reason: 'Source files share the header directory and filename stem.', entries: nearby };
     if (sameName.length) return { match: 'inferred', reason: 'Source files share the header filename stem.', entries: sameName };
-    const neighbors = sources.filter(sameDirectory);
     if (neighbors.length) return { match: 'inferred', reason: 'Source files share the header directory.', entries: neighbors };
   }
   return { match: 'none', reason: 'No matching compilation database entry.', entries: [] };
